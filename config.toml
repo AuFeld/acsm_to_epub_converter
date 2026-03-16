@@ -1,0 +1,11 @@
+[output]
+# Directory to save converted EPUB files (relative or absolute path)
+directory = "output"
+
+[device]
+# Target reading device. Applies device-specific EPUB fixes automatically.
+# Options: "kindle", "none"
+target = "kindle"
+
+# Language code for metadata fixes (ISO 639-1, e.g. "en", "fr", "ja")
+language = "en"

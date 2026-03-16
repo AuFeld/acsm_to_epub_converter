@@ -1,3 +1,9 @@
+# ACSM converter - Adobe device credentials and converted books
+.adept/
+output/
+*.epub
+*.acsm
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
