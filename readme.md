@@ -21,6 +21,9 @@ python3 convert.py DRM_and_Punishment.acsm
 
 # Or fix an existing EPUB for Kindle (no Docker needed)
 python3 convert.py --fix-only DRM_and_Punishment.epub
+
+# Send directly to Kindle after conversion (see Send to Kindle section below)
+KINDLE_SMTP_PASSWORD=xxxx python3 convert.py --send-to-kindle DRM_and_Punishment.acsm
 ```
 
 The output EPUB will be saved to the `output/` directory. Kindle compatibility fixes are applied by default (configured in `config.toml`).
@@ -73,6 +76,59 @@ python3 convert.py --language fr DRM_and_Punishment.acsm
 
 To disable Kindle fixes, set `device.target = "none"` in `config.toml` (see [Configuration](#configuration) below).
 
+### Send to Kindle
+
+Automatically email the output EPUB to your Kindle after conversion or fix-only processing, using Amazon's [Send to Kindle](https://www.amazon.com/sendtokindle/email) email service.
+
+#### One-Time Setup
+
+1. **Find your Kindle email address** -- go to [Manage Your Content & Devices > Preferences > Personal Document Settings](https://www.amazon.com/hz/mycd/digital-console/contentlist/pdocs/dateDsc). It looks like `yourname@kindle.com`.
+
+2. **Add your sender email to the approved list** -- on the same page, under "Approved Personal Document E-mail List", add the email address you'll send from. Amazon silently rejects emails from unapproved senders.
+
+3. **Configure `config.toml`** -- fill in the `[kindle]` section:
+
+```toml
+[kindle]
+send = false
+email = "yourname@kindle.com"
+sender_email = "you@gmail.com"
+smtp_host = "smtp.gmail.com"
+smtp_port = 587
+```
+
+4. **Set your SMTP password** -- create a `.env` file in the project root (it is git-ignored):
+
+```
+KINDLE_SMTP_PASSWORD=your-app-password
+```
+
+Alternatively, export it in your shell for the current session:
+
+```bash
+export KINDLE_SMTP_PASSWORD="your-app-password"
+```
+
+Shell environment variables always take precedence over the `.env` file.
+
+> **Gmail users**: Google requires an [App Password](https://myaccount.google.com/apppasswords) instead of your regular password. Generate one under your Google Account security settings and use it as the value above.
+
+#### Usage
+
+Pass `--send-to-kindle` on the command line:
+
+```bash
+# Convert and send
+python3 convert.py --send-to-kindle DRM_and_Punishment.acsm
+
+# Fix and send
+python3 convert.py --fix-only --send-to-kindle existing_book.epub
+```
+
+To send by default on every run (no flag needed), set `kindle.send = true` in `config.toml`. The `--send-to-kindle` flag overrides this setting when present.
+
+Amazon's file size limit for email attachments is 200 MB. The script will skip sending and print an error if a file exceeds this.
+
 ### Fix an Existing EPUB (No ACSM Conversion)
 
 If you already have an EPUB file and just need to apply Kindle compatibility fixes, use `--fix-only`. This skips the ACSM download/DRM-removal steps entirely and does not require Docker:
@@ -101,7 +157,7 @@ To set a permanent output directory, edit `output.directory` in `config.toml`.
 
 ```
 usage: convert.py [-h] [--setup] [-o OUTPUT_DIR] [--kindle] [--fix-only]
-                  [--language LANG] [files ...]
+                  [--language LANG] [--send-to-kindle] [files ...]
 
 Convert ACSM files to DRM-free EPUB files.
 
@@ -119,6 +175,7 @@ options:
                         (no ACSM conversion, no Docker required).
   --language LANG       Language code for Kindle metadata fix
                         (default: from config.toml).
+  --send-to-kindle      Send the output EPUB to your Kindle via email.
 ```
 
 All options default to the values in `config.toml`. CLI flags override the config when provided.
@@ -139,15 +196,29 @@ target = "kindle"
 
 # Language code for metadata fixes (ISO 639-1, e.g. "en", "fr", "ja")
 language = "en"
+
+[kindle]
+# Send converted EPUBs to your Kindle via email after processing.
+# Requires KINDLE_SMTP_PASSWORD to be set (via .env file or shell environment).
+send = false
+email = ""                   # Your Kindle email (e.g. "yourname@kindle.com")
+sender_email = ""            # Your email address (must be on Kindle's approved list)
+smtp_host = "smtp.gmail.com"
+smtp_port = 587
 ```
 
 ### Settings Reference
 
-| Setting              | Description                                                      | Default      | CLI Override     |
-|----------------------|------------------------------------------------------------------|--------------|------------------|
-| `output.directory`   | Where converted EPUBs are saved (relative or absolute path)      | `"output"`   | `-o`             |
-| `device.target`      | Target device for EPUB fixes (`"kindle"` or `"none"`)            | `"kindle"`   | `--kindle`       |
-| `device.language`    | Language code for metadata fixes                                 | `"en"`       | `--language`     |
+| Setting              | Description                                                      | Default            | CLI Override       |
+|----------------------|------------------------------------------------------------------|--------------------|--------------------|
+| `output.directory`   | Where converted EPUBs are saved (relative or absolute path)      | `"output"`         | `-o`               |
+| `device.target`      | Target device for EPUB fixes (`"kindle"` or `"none"`)            | `"kindle"`         | `--kindle`         |
+| `device.language`    | Language code for metadata fixes                                 | `"en"`             | `--language`       |
+| `kindle.send`        | Send EPUB to Kindle after processing                             | `false`            | `--send-to-kindle` |
+| `kindle.email`       | Your Kindle email address (e.g. `yourname@kindle.com`)           | `""`               | --                 |
+| `kindle.sender_email`| Email address to send from (must be on Kindle's approved list)   | `""`               | --                 |
+| `kindle.smtp_host`   | SMTP server hostname                                             | `"smtp.gmail.com"` | --                 |
+| `kindle.smtp_port`   | SMTP server port                                                 | `587`              | --                 |
 
 ### Example: Disable Kindle Fixes
 
@@ -178,12 +249,13 @@ Each ACSM conversion performs these steps automatically:
 1. **Download** -- `acsmdownloader` reads the ACSM token, contacts Adobe's fulfillment server, and downloads the encrypted EPUB.
 2. **DRM Removal** -- `adept_remove` strips the Adobe ADEPT DRM using the device credentials created during setup.
 3. **Device Fixes** -- if `device.target` is set in `config.toml` (default: `"kindle"`), the EPUB is unpacked, patched for device compatibility, and repacked.
+4. **Send to Kindle** (optional) -- if `--send-to-kindle` is passed or `kindle.send = true` in config, the EPUB is emailed to your Kindle.
 
 Temporary intermediate files are cleaned up after each conversion.
 
 ### Fix-Only Mode
 
-With `--fix-only`, only step 3 runs -- the EPUB is patched in place without any ACSM download or DRM removal. Docker is not required.
+With `--fix-only`, only step 3 runs -- the EPUB is patched in place without any ACSM download or DRM removal. Docker is not required. The optional Send to Kindle step (step 4) applies here as well.
 
 ## Troubleshooting
 
@@ -247,12 +319,29 @@ rm -rf .adept
 python3 convert.py --setup
 ```
 
+### "Send to Kindle failed: authentication error"
+
+- **Gmail users** must use an [App Password](https://myaccount.google.com/apppasswords), not their regular Google password. Generate one under Security > 2-Step Verification > App Passwords.
+- Verify that `KINDLE_SMTP_PASSWORD` is set -- either in a `.env` file in the project root or as a shell environment variable: `echo $KINDLE_SMTP_PASSWORD`
+- Double-check that `kindle.sender_email` in `config.toml` matches the account the App Password belongs to.
+
+### "Send to Kindle failed: connection error"
+
+- Verify `kindle.smtp_host` and `kindle.smtp_port` in `config.toml`. Gmail uses `smtp.gmail.com` on port `587`; Outlook uses `smtp-mail.outlook.com` on port `587`.
+- Check your network connection and ensure no firewall is blocking outbound SMTP traffic.
+
+### File not appearing on Kindle
+
+- Ensure the sender email is on your [Approved Personal Document E-mail List](https://www.amazon.com/hz/mycd/digital-console/contentlist/pdocs/dateDsc) in your Amazon account.
+- Documents can take a few minutes to arrive. Make sure your Kindle is connected to Wi-Fi.
+- Amazon's attachment limit is 200 MB. Files exceeding this are rejected silently.
+
 ## Project Structure
 
 ```
 .
 ├── convert.py          # CLI script that orchestrates the conversion
-├── config.toml         # User configuration (device target, output dir, language)
+├── config.toml         # User configuration (device target, output dir, language, Send to Kindle)
 ├── Dockerfile          # Multi-stage build that compiles libgourou
 ├── .adept/             # Adobe device credentials (created by --setup, git-ignored)
 └── output/             # Converted EPUB files (git-ignored)

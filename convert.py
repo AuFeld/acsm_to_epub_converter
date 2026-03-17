@@ -5,6 +5,7 @@ import argparse
 import io
 import os
 import re
+import smtplib
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,9 @@ import tempfile
 import tomllib
 import zipfile
 import xml.etree.ElementTree as ET
+from email import encoders
+from email.mime.base import MIMEBase
+from email.mime.multipart import MIMEMultipart
 from pathlib import Path
 
 IMAGE_NAME = "libgourou-converter"
@@ -41,16 +45,20 @@ HTML_EXTENSIONS = {"html", "xhtml", "htm"}
 CONFIG_DEFAULTS = {
     "output": {"directory": "output"},
     "device": {"target": "kindle", "language": "en"},
+    "kindle": {
+        "send": False,
+        "email": "",
+        "sender_email": "",
+        "smtp_host": "smtp.gmail.com",
+        "smtp_port": 587,
+    },
 }
 
 
 def load_config(project_dir: Path) -> dict:
     """Load config.toml from the project directory, falling back to defaults."""
     config_path = project_dir / "config.toml"
-    config = {
-        "output": dict(CONFIG_DEFAULTS["output"]),
-        "device": dict(CONFIG_DEFAULTS["device"]),
-    }
+    config = {k: dict(v) for k, v in CONFIG_DEFAULTS.items()}
     if config_path.exists():
         with open(config_path, "rb") as f:
             user = tomllib.load(f)
@@ -213,6 +221,91 @@ def apply_kindle_fixes(epub_path: Path, language: str) -> list[str]:
     return all_fixes
 
 
+SMTP_PASSWORD_ENV = "KINDLE_SMTP_PASSWORD"
+KINDLE_MAX_ATTACHMENT_MB = 200
+
+
+def load_dotenv(project_dir: Path) -> None:
+    """Load KEY=VALUE pairs from .env into os.environ (shell env takes precedence)."""
+    env_path = project_dir / ".env"
+    if not env_path.exists():
+        return
+    with open(env_path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value
+
+
+def validate_kindle_config(config: dict) -> None:
+    """Exit with a clear error if Send to Kindle settings are incomplete."""
+    missing = []
+    if not config["kindle"].get("email"):
+        missing.append("kindle.email in config.toml")
+    if not config["kindle"].get("sender_email"):
+        missing.append("kindle.sender_email in config.toml")
+    if not os.environ.get(SMTP_PASSWORD_ENV):
+        missing.append(f"{SMTP_PASSWORD_ENV} (in .env file or shell environment)")
+    if missing:
+        sys.exit(
+            "Error: Send to Kindle requires the following:\n"
+            + "".join(f"  - {m}\n" for m in missing)
+            + "See the README for setup instructions."
+        )
+
+
+def send_to_kindle(epub_path: Path, config: dict) -> None:
+    """Email an EPUB file to a Kindle device via SMTP."""
+    kindle_email = config["kindle"]["email"]
+    sender = config["kindle"]["sender_email"]
+    smtp_host = config["kindle"]["smtp_host"]
+    smtp_port = config["kindle"]["smtp_port"]
+    password = os.environ[SMTP_PASSWORD_ENV]
+
+    size_mb = epub_path.stat().st_size / (1024 * 1024)
+    if size_mb > KINDLE_MAX_ATTACHMENT_MB:
+        print(
+            f"Error: '{epub_path.name}' is {size_mb:.1f} MB, which exceeds "
+            f"Amazon's {KINDLE_MAX_ATTACHMENT_MB} MB limit.",
+            file=sys.stderr,
+        )
+        return
+
+    msg = MIMEMultipart()
+    msg["From"] = sender
+    msg["To"] = kindle_email
+
+    with open(epub_path, "rb") as f:
+        part = MIMEBase("application", "epub+zip")
+        part.set_payload(f.read())
+    encoders.encode_base64(part)
+    part.add_header(
+        "Content-Disposition", f'attachment; filename="{epub_path.name}"'
+    )
+    msg.attach(part)
+
+    print(f"Sending '{epub_path.name}' to {kindle_email}...")
+    try:
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as server:
+            server.starttls()
+            server.login(sender, password)
+            server.send_message(msg)
+        print(f"Sent to Kindle successfully.")
+    except smtplib.SMTPAuthenticationError:
+        print(
+            "Error: SMTP authentication failed. Check your sender_email and "
+            f"{SMTP_PASSWORD_ENV}. Gmail users need an App Password.",
+            file=sys.stderr,
+        )
+    except (smtplib.SMTPException, OSError) as exc:
+        print(f"Error: Failed to send to Kindle: {exc}", file=sys.stderr)
+
+
 def run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
     """Run a command and return the result, printing stderr on failure."""
     result = subprocess.run(cmd, capture_output=True, text=True, **kwargs)
@@ -287,7 +380,13 @@ def activate(project_dir: Path) -> None:
     print("Device activated successfully. Credentials saved to .adept/")
 
 
-def fix_only_one(epub_path: Path, output_dir: Path, language: str) -> None:
+def fix_only_one(
+    epub_path: Path,
+    output_dir: Path,
+    language: str,
+    send_kindle: bool = False,
+    config: dict | None = None,
+) -> None:
     """Apply Kindle fixes to an existing EPUB file."""
     epub_path = epub_path.resolve()
     if not epub_path.exists():
@@ -314,6 +413,9 @@ def fix_only_one(epub_path: Path, output_dir: Path, language: str) -> None:
 
     print(f"Saved: {dest}")
 
+    if send_kindle and config:
+        send_to_kindle(dest, config)
+
 
 def convert_one(
     acsm_path: Path,
@@ -321,6 +423,8 @@ def convert_one(
     project_dir: Path,
     kindle: bool = False,
     language: str = "en",
+    send_kindle: bool = False,
+    config: dict | None = None,
 ) -> None:
     acsm_path = acsm_path.resolve()
     if not acsm_path.exists():
@@ -402,10 +506,14 @@ def convert_one(
 
         print(f"Saved: {dest}")
 
+        if send_kindle and config:
+            send_to_kindle(dest, config)
+
 
 def main() -> None:
     project_dir = Path(__file__).resolve().parent
     config = load_config(project_dir)
+    load_dotenv(project_dir)
 
     parser = argparse.ArgumentParser(
         description="Convert ACSM files to DRM-free EPUB files.",
@@ -439,6 +547,12 @@ def main() -> None:
         help="Language code for Kindle metadata fix (default: from config.toml).",
     )
     parser.add_argument(
+        "--send-to-kindle",
+        action="store_true",
+        default=None,
+        help="Send the output EPUB to your Kindle via email.",
+    )
+    parser.add_argument(
         "files",
         nargs="*",
         type=Path,
@@ -459,6 +573,13 @@ def main() -> None:
     if language is None:
         language = config["device"]["language"]
 
+    send_kindle = args.send_to_kindle
+    if send_kindle is None:
+        send_kindle = config["kindle"]["send"]
+
+    if send_kindle:
+        validate_kindle_config(config)
+
     if not args.setup and not args.files and not args.fix_only:
         parser.print_help()
         sys.exit(1)
@@ -467,7 +588,10 @@ def main() -> None:
         if not args.files:
             sys.exit("Error: --fix-only requires one or more .epub files.")
         for epub_file in args.files:
-            fix_only_one(epub_file, output_dir, language)
+            fix_only_one(
+                epub_file, output_dir, language,
+                send_kindle=send_kindle, config=config,
+            )
         return
 
     if not docker_available():
@@ -494,6 +618,7 @@ def main() -> None:
         convert_one(
             acsm_file, output_dir, project_dir,
             kindle=kindle, language=language,
+            send_kindle=send_kindle, config=config,
         )
 
 

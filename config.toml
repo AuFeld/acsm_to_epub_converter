@@ -9,3 +9,12 @@ target = "kindle"
 
 # Language code for metadata fixes (ISO 639-1, e.g. "en", "fr", "ja")
 language = "en"
+
+[kindle]
+# Send converted EPUBs to your Kindle via email after processing.
+# Requires KINDLE_SMTP_PASSWORD to be set (via .env file or shell environment).
+send = false
+email = ""                   # Your Kindle email (e.g. "yourname@kindle.com")
+sender_email = ""            # Your email address (must be on Kindle's approved list)
+smtp_host = "smtp.gmail.com"
+smtp_port = 587
