@@ -42,6 +42,18 @@ This:
 
 You only need to run `--setup` once. If you skip it, the script will run setup automatically on your first conversion.
 
+#### Anonymous vs. your own account
+
+By default, setup registers an **anonymous** Adobe device, which is all most users need. If you instead want to activate with your own account -- for example to download books already fulfilled to that account -- pass `--adobe-id` with the account email:
+
+```bash
+python3 convert.py --setup --adobe-id you@example.com
+```
+
+You are prompted for the password in the terminal. It is never stored; only the resulting device credentials are saved to `.adept/`.
+
+> **Note (2025):** Adobe's eBook platform -- Adobe Content Server, the Reader Mobile SDK, and Adobe Digital Editions -- was transferred to Wipro Engineering and is now accessed through **ByteBooks**. Create a ByteBooks ID using the same email as your old Adobe ID; wherever an "Adobe ID" is requested (including here), sign in with your ByteBooks ID. See Adobe's [transition FAQ](https://helpx.adobe.com/captivate/kb/eol-faq-adobe-digital-editions.html) for details.
+
 ### Convert a Single File
 
 ```bash
@@ -101,7 +113,7 @@ To set a permanent output directory, edit `output.directory` in `config.toml`.
 
 ```
 usage: convert.py [-h] [--setup] [-o OUTPUT_DIR] [--kindle] [--fix-only]
-                  [--language LANG] [files ...]
+                  [--language LANG] [--adobe-id EMAIL] [files ...]
 
 Convert ACSM files to DRM-free EPUB files.
 
@@ -119,6 +131,8 @@ options:
                         (no ACSM conversion, no Docker required).
   --language LANG       Language code for Kindle metadata fix
                         (default: from config.toml).
+  --adobe-id EMAIL      Adobe/ByteBooks account email to activate with during
+                        --setup (prompts for the password; default: anonymous).
 ```
 
 All options default to the values in `config.toml`. CLI flags override the config when provided.
@@ -139,6 +153,9 @@ target = "kindle"
 
 # Language code for metadata fixes (ISO 639-1, e.g. "en", "fr", "ja")
 language = "en"
+
+# Adobe/ByteBooks account email for --setup activation (empty = anonymous)
+adobe_id = ""
 ```
 
 ### Settings Reference
@@ -148,6 +165,7 @@ language = "en"
 | `output.directory`   | Where converted EPUBs are saved (relative or absolute path)      | `"output"`   | `-o`             |
 | `device.target`      | Target device for EPUB fixes (`"kindle"` or `"none"`)            | `"kindle"`   | `--kindle`       |
 | `device.language`    | Language code for metadata fixes                                 | `"en"`       | `--language`     |
+| `device.adobe_id`    | Account email for `--setup` activation (empty = anonymous)       | `""`         | `--adobe-id`     |
 
 ### Example: Disable Kindle Fixes
 
