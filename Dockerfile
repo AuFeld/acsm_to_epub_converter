@@ -6,7 +6,7 @@ WORKDIR /usr/src
 
 RUN git clone https://forge.soutade.fr/soutade/libgourou.git \
  && cd libgourou \
- && git clone https://forge.soutade.fr/soutade/uPDFParser lib/updfparser \
+ && git clone https://forge.soutade.fr/soutade/uPDFParser.git lib/updfparser \
  && cd lib/updfparser \
  && make BUILD_STATIC=1 BUILD_SHARED=0 \
  && cd ../.. \
