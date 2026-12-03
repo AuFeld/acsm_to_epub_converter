@@ -5,6 +5,7 @@ import argparse
 import io
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -40,7 +41,7 @@ HTML_EXTENSIONS = {"html", "xhtml", "htm"}
 
 CONFIG_DEFAULTS = {
     "output": {"directory": "output"},
-    "device": {"target": "kindle", "language": "en"},
+    "device": {"target": "kindle", "language": "en", "adobe_id": ""},
 }
 
 
@@ -260,19 +261,34 @@ def is_activated(project_dir: Path) -> bool:
     return (d / "device.xml").exists() and (d / "activation.xml").exists()
 
 
-def activate(project_dir: Path) -> None:
+def activate(project_dir: Path, adobe_id: str = "") -> None:
     d = adept_dir(project_dir)
     if d.exists():
         shutil.rmtree(d)
 
-    print("Activating anonymous Adobe device...")
+    docker_flags: list[str] = []
+    if adobe_id:
+        if not sys.stdin.isatty():
+            sys.exit(
+                "Error: activating with an Adobe/ByteBooks ID needs an interactive "
+                "terminal so you can type the account password. Run this directly in "
+                "a terminal (not through a pipe or a non-interactive shell)."
+            )
+        print(f"Activating Adobe/ByteBooks account '{adobe_id}'...")
+        print("Enter your account password when prompted below.")
+        activate_cmd = f"adept_activate -u {shlex.quote(adobe_id)} -O /work/out/.adept"
+        docker_flags = ["-it"]
+    else:
+        print("Activating anonymous Adobe device...")
+        activate_cmd = "adept_activate --anonymous -O /work/out/.adept"
+
     with tempfile.TemporaryDirectory() as tmpdir:
         result = subprocess.run(
             [
-                "docker", "run", "--rm",
+                "docker", "run", "--rm", *docker_flags,
                 "-v", f"{tmpdir}:/work/out",
                 IMAGE_NAME,
-                "-c", "adept_activate --anonymous -O /work/out/.adept",
+                "-c", activate_cmd,
             ],
             text=True,
         )
@@ -439,6 +455,13 @@ def main() -> None:
         help="Language code for Kindle metadata fix (default: from config.toml).",
     )
     parser.add_argument(
+        "--adobe-id",
+        type=str,
+        default=None,
+        help="Adobe/ByteBooks account email to activate with during --setup "
+             "(you will be prompted for the password). Default: anonymous.",
+    )
+    parser.add_argument(
         "files",
         nargs="*",
         type=Path,
@@ -458,6 +481,10 @@ def main() -> None:
     language = args.language
     if language is None:
         language = config["device"]["language"]
+
+    adobe_id = args.adobe_id
+    if adobe_id is None:
+        adobe_id = config["device"].get("adobe_id", "")
 
     if not args.setup and not args.files and not args.fix_only:
         parser.print_help()
@@ -482,13 +509,13 @@ def main() -> None:
         if is_activated(project_dir):
             print("Device is already activated (credentials found in .adept/).")
         else:
-            activate(project_dir)
+            activate(project_dir, adobe_id=adobe_id)
         if not args.files:
             return
 
     if not is_activated(project_dir):
         print("Device not yet activated. Running first-time setup...")
-        activate(project_dir)
+        activate(project_dir, adobe_id=adobe_id)
 
     for acsm_file in args.files:
         convert_one(

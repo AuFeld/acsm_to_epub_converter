@@ -9,3 +9,8 @@ target = "kindle"
 
 # Language code for metadata fixes (ISO 639-1, e.g. "en", "fr", "ja")
 language = "en"
+
+# Adobe/ByteBooks account email used during `--setup` activation.
+# Leave empty for anonymous activation (fine for most users). When set, setup
+# activates with this account and prompts for the password.
+adobe_id = ""
